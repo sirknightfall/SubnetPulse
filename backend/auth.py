@@ -3,6 +3,7 @@ import dataclasses
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
@@ -22,6 +23,8 @@ from sqlalchemy.orm import Session, joinedload
 from database import SessionLocal, get_db
 from models import User, UserAPIKey, UserRole, utcnow
 
+logger = logging.getLogger("subnetpulse.auth")
+
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "sp-admin-secret-key-2026")
 VIEWER_API_KEY = os.getenv("VIEWER_API_KEY", "sp-viewer-readonly-key-2026")
 
@@ -31,7 +34,12 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "subnetpulse-admin")
 VIEWER_USERNAME = os.getenv("VIEWER_USERNAME", "auditor")
 VIEWER_PASSWORD = os.getenv("VIEWER_PASSWORD", "subnetpulse-viewer")
 
-AUTH_SECRET_KEY = os.getenv("AUTH_SECRET_KEY", "subnetpulse-hmac-signing-secret-2026")
+_DEFAULT_AUTH_SECRET_KEY = "subnetpulse-hmac-signing-secret-2026"
+AUTH_SECRET_KEY = os.getenv("AUTH_SECRET_KEY") or _DEFAULT_AUTH_SECRET_KEY
+if not AUTH_SECRET_KEY.strip():
+    raise RuntimeError("AUTH_SECRET_KEY must not be empty")
+if AUTH_SECRET_KEY == _DEFAULT_AUTH_SECRET_KEY:
+    logger.warning("Using default AUTH_SECRET_KEY; set AUTH_SECRET_KEY in production.")
 AUTH_TOKEN_TTL_SECONDS = int(os.getenv("AUTH_TOKEN_TTL_SECONDS", str(12 * 3600)))
 SESSION_COOKIE_NAME = "subnetpulse_session"
 PBKDF2_ITERATIONS = 260_000
@@ -329,20 +337,27 @@ def _match_api_key(candidate: str, db: Optional[Session] = None) -> Optional[Aut
         except Exception:
             pass
 
-    # 2. Check environment fallback keys (respecting DB user active status if seeded)
-    if ADMIN_API_KEY and hmac.compare_digest(cleaned, ADMIN_API_KEY):
-        if db is not None:
-            seeded, principal = _resolve_db_user_principal(db, ADMIN_USERNAME, "api_key")
-            if seeded:
-                return principal
-        return AuthPrincipal(username=ADMIN_USERNAME, role=UserRole.ADMIN, auth_method="api_key")
+    # 2. Check environment fallback keys ONLY when the users table has not been seeded yet
+    #    (once seeded, initial keys live in user_api_keys and revoking them must take effect)
+    users_seeded = False
+    if db is not None:
+        try:
+            users_seeded = db.query(User.id).first() is not None
+        except Exception:
+            users_seeded = False
+    else:
+        try:
+            with SessionLocal() as local_db:
+                users_seeded = local_db.query(User.id).first() is not None
+        except Exception:
+            users_seeded = False
 
-    if VIEWER_API_KEY and hmac.compare_digest(cleaned, VIEWER_API_KEY):
-        if db is not None:
-            seeded, principal = _resolve_db_user_principal(db, VIEWER_USERNAME, "api_key")
-            if seeded:
-                return principal
-        return AuthPrincipal(username=VIEWER_USERNAME, role=UserRole.VIEWER, auth_method="api_key")
+    if not users_seeded:
+        if ADMIN_API_KEY and hmac.compare_digest(cleaned, ADMIN_API_KEY):
+            return AuthPrincipal(username=ADMIN_USERNAME, role=UserRole.ADMIN, auth_method="api_key")
+
+        if VIEWER_API_KEY and hmac.compare_digest(cleaned, VIEWER_API_KEY):
+            return AuthPrincipal(username=VIEWER_USERNAME, role=UserRole.VIEWER, auth_method="api_key")
 
     # 3. Also accept signed Bearer tokens passed via X-API-Key or Bearer header
     return verify_access_token(cleaned, db=db)

@@ -6,7 +6,7 @@ services:
     container_name: subnetpulse-backend
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - sqlite_data:/app/data
     environment:
@@ -24,7 +24,6 @@ services:
       - AUTH_SECRET_KEY=${AUTH_SECRET_KEY:-subnetpulse-hmac-signing-secret-2026}
     cap_add:
       - NET_RAW
-      - NET_ADMIN
     networks:
       - subnetpulse_net
 

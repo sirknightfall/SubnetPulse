@@ -1275,6 +1275,9 @@ async def bulk_import_subnets_json(
     )
 
 
+MAX_CSV_IMPORT_BYTES = 1 * 1024 * 1024  # 1 MB
+
+
 @app.post("/api/subnets/bulk-import-csv", response_model=BulkSubnetImportResult, status_code=201)
 async def bulk_import_subnets_csv(
     file: UploadFile = File(...),
@@ -1286,7 +1289,12 @@ async def bulk_import_subnets_csv(
     Bulk-imports subnets from an uploaded CSV file with columns:
     site_name,cidr,label,vlan_id,gateway_ip,scan_interval_hours,scan_cron_time
     """
-    raw_bytes = await file.read()
+    raw_bytes = await file.read(MAX_CSV_IMPORT_BYTES + 1)
+    if len(raw_bytes) > MAX_CSV_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="CSV file exceeds the 1 MB size limit.",
+        )
     try:
         decoded = raw_bytes.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
