@@ -446,10 +446,12 @@ async def lifespan(app: FastAPI):
         await scanner_worker.stop()
 
 
+APP_VERSION = os.getenv("APP_VERSION", "2026.12.1")
+
 app = FastAPI(
     title="SubnetPulse - Corporate Subnet Audit & IPAM Reconciliation API",
     description="Asynchronous corporate subnet scanner, IP state transition logger, and IPAM reconciliation backend.",
-    version="1.0.0",
+    version=APP_VERSION,
     lifespan=lifespan,
 )
 
@@ -823,10 +825,16 @@ def revoke_user_api_key(
 # ==========================================
 # Health & Navigation Tree Endpoints
 # ==========================================
+@app.get("/api/version")
+async def get_version():
+    return {"version": APP_VERSION}
+
+
 @app.get("/api/health")
 async def health_check(principal: Optional[AuthPrincipal] = Depends(get_optional_principal)):
     payload = {
         "status": "healthy",
+        "version": APP_VERSION,
         "scanner_running": scanner_worker.is_running,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }

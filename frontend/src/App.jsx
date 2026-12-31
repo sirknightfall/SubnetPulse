@@ -486,6 +486,9 @@ export default function App() {
               <span className="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 text-sky-400 border border-slate-700">
                 IPAM Reconciler
               </span>
+              <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-800/70 text-slate-400 border border-slate-700/70">
+                v2026.12.1
+              </span>
             </div>
             <p className="text-xs text-slate-400">
               Corporate Subnet Sweep &amp; Ghost/Orphaned IP Audit Console
